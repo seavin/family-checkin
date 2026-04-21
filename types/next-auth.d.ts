@@ -1,0 +1,13 @@
+import { UserRole } from "@prisma/client";
+import { DefaultSession } from "next-auth";
+
+declare module "next-auth" {
+  interface Session {
+    user: DefaultSession["user"] & {
+      id: string;
+      role: UserRole;
+      profileId: string | null;
+      displayName?: string | null;
+    };
+  }
+}

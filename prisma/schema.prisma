@@ -1,0 +1,227 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  OWNER
+  ADMIN
+  EDITOR
+  CHILD
+}
+
+enum ProfileType {
+  ADULT
+  CHILD
+}
+
+enum TaskInstanceStatus {
+  PENDING
+  SUBMITTED
+  APPROVED
+  REJECTED
+  SKIPPED
+}
+
+enum CheckinStatus {
+  SUBMITTED
+  APPROVED
+  REJECTED
+}
+
+enum PointSourceType {
+  TASK_INSTANCE
+  BADGE
+}
+
+model User {
+  id            String    @id @default(cuid())
+  name          String?
+  email         String?   @unique
+  emailVerified DateTime?
+  image         String?
+  role          UserRole  @default(CHILD)
+  profile       Profile?
+  accounts      Account[]
+  sessions      Session[]
+
+  approvedTaskInstances TaskInstance[] @relation("ApprovedByUser")
+  createdCheckins       Checkin[]      @relation("CreatedByUser")
+  reviewedCheckins      Checkin[]      @relation("ReviewedByUser")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Profile {
+  id          String         @id @default(cuid())
+  type        ProfileType
+  displayName String
+  userId      String?        @unique
+  user        User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
+  assignments Assignment[]
+  taskInstances TaskInstance[]
+  checkins    Checkin[]
+  pointEvents PointEvent[]
+  badges      ProfileBadge[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model TaskTemplate {
+  id                     String         @id @default(cuid())
+  title                  String
+  categoryKey            String
+  scheduleRRule          String
+  defaultExpectedMinutes Int
+  basePoints             Int
+  active                 Boolean        @default(true)
+  assignments            Assignment[]
+  taskInstances          TaskInstance[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Assignment {
+  id                      String         @id @default(cuid())
+  profileId               String
+  templateId              String
+  startDate               DateTime       @db.Date
+  endDate                 DateTime?      @db.Date
+  overrideExpectedMinutes Int?
+  profile                 Profile        @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  template                TaskTemplate   @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  taskInstances           TaskInstance[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([profileId, startDate, endDate])
+}
+
+model TaskInstance {
+  id               String             @id @default(cuid())
+  profileId        String
+  assignmentId     String
+  templateId       String
+  dueDate          DateTime           @db.Date
+  titleSnapshot    String
+  categoryKey      String
+  expectedMinutes  Int
+  status           TaskInstanceStatus @default(PENDING)
+  submittedAt      DateTime?
+  approvedAt       DateTime?
+  approvedByUserId String?
+  profile          Profile            @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  assignment       Assignment         @relation(fields: [assignmentId], references: [id], onDelete: Cascade)
+  template         TaskTemplate       @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  approvedByUser   User?              @relation("ApprovedByUser", fields: [approvedByUserId], references: [id], onDelete: SetNull)
+  checkin          Checkin?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([profileId, assignmentId, dueDate])
+  @@index([profileId, dueDate, status])
+  @@index([categoryKey, status])
+}
+
+model Checkin {
+  id               String        @id @default(cuid())
+  taskInstanceId   String        @unique
+  profileId        String
+  minutes          Int
+  reflection       String
+  status           CheckinStatus @default(SUBMITTED)
+  createdByUserId  String
+  reviewedByUserId String?
+  reviewedAt       DateTime?
+  reviewNote       String?
+  taskInstance     TaskInstance  @relation(fields: [taskInstanceId], references: [id], onDelete: Cascade)
+  profile          Profile       @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  createdByUser    User          @relation("CreatedByUser", fields: [createdByUserId], references: [id], onDelete: Cascade)
+  reviewedByUser   User?         @relation("ReviewedByUser", fields: [reviewedByUserId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status, createdAt])
+}
+
+model PointEvent {
+  id         String          @id @default(cuid())
+  profileId  String
+  points     Int
+  sourceType PointSourceType
+  sourceId   String
+  profile    Profile         @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  createdAt  DateTime        @default(now())
+
+  @@unique([profileId, sourceType, sourceId])
+  @@index([profileId, createdAt])
+}
+
+model Badge {
+  code        String         @id
+  name        String
+  description String
+  icon        String
+  profileBadges ProfileBadge[]
+}
+
+model ProfileBadge {
+  id             String    @id @default(cuid())
+  profileId      String
+  badgeCode      String
+  awardedAt      DateTime  @default(now())
+  awardedForDate DateTime? @db.Date
+  meta           Json?
+  profile        Profile   @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  badge          Badge     @relation(fields: [badgeCode], references: [code], onDelete: Cascade)
+
+  @@unique([profileId, badgeCode, awardedForDate])
+  @@index([profileId, badgeCode, awardedAt])
+}
+
+model Account {
+  id                 String  @id @default(cuid())
+  userId             String
+  type               String
+  provider           String
+  providerAccountId  String
+  refresh_token      String?
+  access_token       String?
+  expires_at         Int?
+  token_type         String?
+  scope              String?
+  id_token           String?
+  session_state      String?
+  oauth_token_secret String?
+  oauth_token        String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
